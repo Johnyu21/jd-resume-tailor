@@ -1323,6 +1323,11 @@
           <span class="page-badge" id="fontSizeBadge">9.5pt</span>
           <button class="btn btn-sm" id="btnFontInc" title="放大全局正文字号（自动溢出到下一页）">A+</button>
           <span class="tb-divider"></span>
+          <span class="toolbar-label">页边距：</span>
+          <button class="btn btn-sm" id="btnPadDec" title="收窄左右页边距（每页可容纳更多文字）">-</button>
+          <span class="page-badge" id="padXBadge">11mm</span>
+          <button class="btn btn-sm" id="btnPadInc" title="加宽左右页边距（画面更留白舒展）">+</button>
+          <span class="tb-divider"></span>
           <span class="toolbar-label">松紧：</span>
           <button class="btn btn-sm density-btn" data-density="compact" title="更紧凑">紧凑</button>
           <button class="btn btn-sm density-btn active-mode" data-density="normal" title="标准排版">标准</button>
@@ -1330,8 +1335,18 @@
         </div>
 
         <div class="toolbar-group">
+          <button class="btn btn-sm" id="btnFitTwoPages" title="不改任何文案，自动压缩留白并反向撑满，刚好排成无留白 2 页">🗜️ 一键两页</button>
           <button class="btn btn-sm" id="btnAutoReflow" title="按 A4 高度自动重排跨页内容，避免超出裁切">⇄ 自动分页</button>
-          <button class="btn btn-sm" id="btnCleanEmpty" title="一键删除所有空白行、空要点和多余回车">🧹 清理空框</button>
+          <div class="tb-dropdown" data-dropdown="layout-tools">
+            <button type="button" class="btn btn-sm tb-dropdown-trigger">排版工具 ▾</button>
+            <div class="tb-dropdown-menu align-right">
+              <button type="button" class="tb-dropdown-item" id="btnToggleResumeHeader" title="隐藏或恢复第 1 页顶部「个人简历」大标题与续页页眉">🙈 隐顶部标题</button>
+              <button type="button" class="tb-dropdown-item" id="btnToggleContHeaders" title="一键隐藏或恢复所有跨页续接板块的重复标题">🙈 隐续页标题</button>
+              <button type="button" class="tb-dropdown-item" id="btnToggleEntryDivider" title="显示或隐藏相邻项目之间的分隔横线">➖ 隐项目分隔线</button>
+              <div class="tb-dropdown-sep"></div>
+              <button type="button" class="tb-dropdown-item" id="btnCleanEmpty" title="一键删除所有空白行、空要点和多余回车">🧹 清理空框</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1738,8 +1753,24 @@
       root.querySelectorAll('.entry > div:not([class]), .section-content > div:not([class])').forEach((d) => { if (isBlockEmpty(d)) d.remove(); });
     }
 
+    // 防止 + / → / / / | / & 等连接符号被换行甩到行首（不改变任何可见文字）
+    function preventOrphanLineStartSymbols(root = pagesContainer) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+      let node;
+      while ((node = walker.nextNode())) {
+        const parent = node.parentElement;
+        if (!parent || !parent.closest('.item-text, .kv-line, .bullet-list, .paragraph-text')) continue;
+        if (parent.closest('.item-tools, .entry-tools, .section-tools')) continue;
+        const orig = node.nodeValue || '';
+        // 把连接符前面的普通空格换成不换行空格 \u00A0，确保符号粘在上一行尾，新行从汉字/正文词开头
+        const fixed = orig.replace(/ ([+→/|&＋－—])(?!\S*\/\/)/g, '\u00A0$1');
+        if (fixed !== orig) node.nodeValue = fixed;
+      }
+    }
+
     function enhanceBlocks(root = pagesContainer) {
       healSplitParagraphs(root);
+      preventOrphanLineStartSymbols(root);
 
       // 1. 单条内容小框（圆点要点 / 说明行 / 段落）
       root.querySelectorAll('.bullet-list > li, .kv-line, .paragraph-text').forEach((item) => {
@@ -1813,6 +1844,7 @@
       });
 
       // 4. 大模块（深灰绿顶部条）
+      if (typeof syncEmptyResumeHeaderState === 'function') syncEmptyResumeHeaderState();
       root.querySelectorAll('.section > .section-tools').forEach((tools) => {
         tools.setAttribute('contenteditable', 'false');
         const isBasicInfo = tools.closest('.section')?.dataset.sectionKind === 'basic-info';
@@ -1823,6 +1855,7 @@
           tools.insertBefore(tag, tools.firstChild);
         }
         if (!isBasicInfo) {
+          const sec = tools.closest('.section');
           if (!tools.querySelector('.drag-handle[data-drag-kind="section"]')) {
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -1833,6 +1866,18 @@
             const tag = tools.querySelector('.tools-tag');
             tools.insertBefore(btn, tag ? tag.nextSibling : tools.firstChild);
           }
+          let hdrBtn = tools.querySelector('.sec-toggle-header-btn');
+          if (!hdrBtn) {
+            hdrBtn = document.createElement('button');
+            hdrBtn.type = 'button';
+            hdrBtn.className = 'mini-btn sec-toggle-header-btn';
+            const delBtnRef = tools.querySelector('.del');
+            if (delBtnRef) tools.insertBefore(hdrBtn, delBtnRef);
+            else tools.appendChild(hdrBtn);
+          }
+          const isHidden = sec?.dataset.hideHeader === '1';
+          hdrBtn.textContent = isHidden ? '+ 复标题' : '× 删标题';
+          hdrBtn.title = isHidden ? '恢复显示此板块的标题行' : '删除/隐藏此板块标题行（减少排版拥挤，保留板块归属）';
           const delBtn = tools.querySelector('.del');
           if (delBtn) delBtn.textContent = '× 删大模块';
         }
@@ -2400,11 +2445,74 @@
     }
 
     function getBaseSectionTitle(sec) {
-      const raw = (sec.querySelector(':scope > .section-header .section-ribbon')?.textContent || '').trim();
-      return raw.replace(/（续）|\(续\)/g, '').trim();
+      const raw = (sec?.querySelector(':scope > .section-header .section-ribbon')?.textContent || '').trim();
+      const cleaned = raw.replace(/（续）|\(续\)/g, '').trim();
+      return cleaned || (sec?.dataset?.baseTitle || '').trim();
     }
 
-    function getPageSafeBottom(page) { return page.getBoundingClientRect().bottom - 34; }
+    function toggleSectionHeader(sec) {
+      if (!sec || sec.dataset.sectionKind === 'basic-info') return;
+      pushHistory();
+      const baseTitle = getBaseSectionTitle(sec);
+      if (baseTitle) sec.dataset.baseTitle = baseTitle;
+      const willHide = sec.dataset.hideHeader !== '1';
+      if (willHide) sec.dataset.hideHeader = '1';
+      else delete sec.dataset.hideHeader;
+      enhanceBlocks(sec);
+      autoReflowPages(true);
+      updatePageNumbers(true);
+      pushHistory();
+      saveDraft();
+      pagesContainer.dispatchEvent(new Event('input', { bubbles: true }));
+      setStatus(willHide ? `已隐藏「${baseTitle || '板块'}」标题` : `已恢复「${baseTitle || '板块'}」标题`, 'dirty');
+    }
+
+    function findContinuationSections() {
+      const allSecs = Array.from(pagesContainer.querySelectorAll('.page > .page-body > .section'));
+      const conts = [];
+      let prevTitle = '';
+      for (const sec of allSecs) {
+        const raw = (sec.querySelector(':scope > .section-header .section-ribbon')?.textContent || '').trim();
+        const base = getBaseSectionTitle(sec);
+        const isCont =
+          sec.dataset.contSec === '1' ||
+          /（续）|\(续\)/.test(raw) ||
+          (base && prevTitle && base === prevTitle);
+        if (isCont) conts.push(sec);
+        if (base) prevTitle = base;
+      }
+      return conts;
+    }
+
+    function toggleAllContHeaders() {
+      const conts = findContinuationSections();
+      if (!conts.length) {
+        setStatus('当前没有检测到跨页重复标题', '');
+        return;
+      }
+      pushHistory();
+      const anyVisible = conts.some((s) => s.dataset.hideHeader !== '1');
+      conts.forEach((sec) => {
+        const base = getBaseSectionTitle(sec);
+        if (base) sec.dataset.baseTitle = base;
+        if (anyVisible) sec.dataset.hideHeader = '1';
+        else delete sec.dataset.hideHeader;
+      });
+      try { localStorage.setItem('hide_cont_headers_v1', anyVisible ? '1' : '0'); } catch (e) {}
+      const btn = document.getElementById('btnToggleContHeaders');
+      if (btn) btn.textContent = anyVisible ? '👁 显续页标题' : '🙈 隐续页标题';
+      enhanceBlocks(pagesContainer);
+      autoReflowPages(true);
+      updatePageNumbers(true);
+      pushHistory();
+      saveDraft();
+      pagesContainer.dispatchEvent(new Event('input', { bubbles: true }));
+      setStatus(anyVisible ? `已隐藏 ${conts.length} 个跨页重复标题` : `已恢复 ${conts.length} 个跨页标题`, 'dirty');
+    }
+
+    function getPageSafeBottom(page) {
+      return page.getBoundingClientRect().bottom - (document.body.classList.contains('fit-2pages-mode') ? 18 : 34);
+    }
 
     function getPageContentBottom(page) {
       const body = page.querySelector(':scope > .page-body');
@@ -2421,6 +2529,10 @@
       const contSec = document.createElement('div');
       contSec.className = 'section';
       contSec.dataset.contSec = '1';
+      contSec.dataset.baseTitle = baseTitle;
+      try {
+        if (localStorage.getItem('hide_cont_headers_v1') === '1') contSec.dataset.hideHeader = '1';
+      } catch (e) {}
       contSec.innerHTML = `
         <div class="section-tools">
           <button class="mini-btn" onclick="addBullet(this)">+ 要点</button>
@@ -2455,6 +2567,19 @@
       return contEntry;
     }
 
+    function getEntryMinPullHeight(entry) {
+      if (!entry) return Infinity;
+      const head = entry.querySelector(':scope > .entry-head-3, :scope > .entry-head-2, :scope > .entry-head');
+      const kvs = Array.from(entry.querySelectorAll(':scope > .kv-line'));
+      const firstLi = entry.querySelector(':scope > .bullet-list > li');
+      let h = head ? head.getBoundingClientRect().height + 6 : 0;
+      kvs.forEach((kv) => { h += kv.getBoundingClientRect().height + 4; });
+      if (kvs.length === 0 && firstLi) {
+        h += firstLi.getBoundingClientRect().height + 6;
+      }
+      return h || entry.getBoundingClientRect().height;
+    }
+
     function autoReflowPages(allowPullBack = true) {
       ensureEntryIds();
       let moved = false;
@@ -2466,7 +2591,7 @@
         if (!body) continue;
 
         let innerGuard = 0;
-        while (getPageContentBottom(page) > getPageSafeBottom(page) && innerGuard < 30) {
+        while (getPageContentBottom(page) > getPageSafeBottom(page) && innerGuard < 40) {
           innerGuard++; guard++;
           const sections = Array.from(body.querySelectorAll(':scope > .section'));
           if (sections.length === 0) break;
@@ -2485,7 +2610,9 @@
             const lastEntry = entries[entries.length - 1];
             const ul = lastEntry.querySelector(':scope > .bullet-list');
             const lis = ul ? Array.from(ul.querySelectorAll(':scope > li')) : [];
-            if (lis.length > 1) {
+            const hasKv = lastEntry.querySelectorAll(':scope > .kv-line').length > 0;
+            const minKeepLis = hasKv ? 0 : 1;
+            if (lis.length > minKeepLis) {
               const contSec = getOrCreateContSection(nextBody, lastSec);
               const contEntry = getOrCreateContEntry(contSec.querySelector(':scope > .section-content'), lastEntry);
               const contUl = contEntry.querySelector(':scope > .bullet-list') || (() => {
@@ -2505,6 +2632,21 @@
               continue;
             }
           }
+          const directUl = secContent?.querySelector(':scope > .bullet-list');
+          const directLis = directUl ? Array.from(directUl.querySelectorAll(':scope > li')) : [];
+          if (entries.length === 0 && directLis.length > 1) {
+            const contSec = getOrCreateContSection(nextBody, lastSec);
+            const contContent = contSec.querySelector(':scope > .section-content');
+            let contUl = contContent.querySelector(':scope > .bullet-list');
+            if (!contUl) {
+              contUl = document.createElement('ul');
+              contUl.className = 'bullet-list';
+              contContent.appendChild(contUl);
+            }
+            contUl.insertBefore(directLis[directLis.length - 1], contUl.firstChild);
+            moved = true;
+            continue;
+          }
           if (sections.length > 1) {
             nextBody.insertBefore(lastSec, nextBody.firstChild);
             moved = true;
@@ -2516,7 +2658,7 @@
 
       if (allowPullBack) {
         let pullGuard = 0;
-        for (let i = 0; i < pagesContainer.querySelectorAll('.page').length - 1 && pullGuard < 60; i++) {
+        for (let i = 0; i < pagesContainer.querySelectorAll('.page').length - 1 && pullGuard < 80; i++) {
           const pages = Array.from(pagesContainer.querySelectorAll('.page'));
           const page = pages[i], nextPage = pages[i + 1];
           const body = page?.querySelector(':scope > .page-body');
@@ -2524,7 +2666,7 @@
           if (!body || !nextBody) continue;
 
           let stepGuard = 0;
-          while (stepGuard < 25) {
+          while (stepGuard < 30) {
             stepGuard++; pullGuard++;
             const avail = getPageSafeBottom(page) - getPageContentBottom(page);
             if (avail < 22) break;
@@ -2536,7 +2678,20 @@
             if (sameSection) {
               const nextSecContent = nextFirstSec.querySelector(':scope > .section-content');
               const firstNextEntry = nextSecContent?.querySelector(':scope > .entry');
-              if (!firstNextEntry) { nextFirstSec.remove(); moved = true; continue; }
+              if (!firstNextEntry) {
+                const nextDirectLi = nextSecContent?.querySelector(':scope > .bullet-list > li');
+                if (nextDirectLi && nextDirectLi.getBoundingClientRect().height + 6 <= avail) {
+                  const targetUl = lastSecHere.querySelector(':scope > .section-content > .bullet-list');
+                  if (targetUl) {
+                    targetUl.appendChild(nextDirectLi);
+                    moved = true;
+                    if (!nextSecContent.querySelector(':scope > .bullet-list > li')) nextFirstSec.remove();
+                    continue;
+                  }
+                }
+                if (!nextSecContent?.querySelector(':scope > .bullet-list > li')) { nextFirstSec.remove(); moved = true; continue; }
+                break;
+              }
               const lastEntryHere = Array.from(lastSecHere.querySelectorAll(':scope > .section-content > .entry')).pop();
               const isSameSplitEntry = lastEntryHere && firstNextEntry.dataset.contEntry &&
                 (lastEntryHere.dataset.entryId === firstNextEntry.dataset.contEntry || lastEntryHere.dataset.contEntry === firstNextEntry.dataset.contEntry);
@@ -2566,12 +2721,92 @@
                 if (!nextSecContent.querySelector(':scope > .entry')) nextFirstSec.remove();
                 continue;
               }
+              // 跨页无缝衔接：只要放得下新项目的「标题+技术栈+项目背景」，就先衔接到当前页，只把超出要点留在下一页
+              const minUnitH = getEntryMinPullHeight(firstNextEntry);
+              const entryLis = Array.from(firstNextEntry.querySelectorAll(':scope > .bullet-list > li'));
+              if (entryLis.length > 0 && minUnitH + 14 <= avail) {
+                lastSecHere.querySelector(':scope > .section-content').appendChild(firstNextEntry);
+                const hasKv = firstNextEntry.querySelectorAll(':scope > .kv-line').length > 0;
+                const minKeepLis = hasKv ? 0 : 1;
+                let spillGuard = 0;
+                while (getPageContentBottom(page) > getPageSafeBottom(page) && spillGuard < 30) {
+                  spillGuard++;
+                  const curLis = Array.from(firstNextEntry.querySelectorAll(':scope > .bullet-list > li'));
+                  if (curLis.length <= minKeepLis) break;
+                  const contSec = getOrCreateContSection(nextBody, lastSecHere);
+                  const contEntry = getOrCreateContEntry(contSec.querySelector(':scope > .section-content'), firstNextEntry);
+                  const contUl = contEntry.querySelector(':scope > .bullet-list') || (() => {
+                    const u = document.createElement('ul');
+                    u.className = 'bullet-list';
+                    contEntry.insertBefore(u, contEntry.querySelector(':scope > .entry-tools'));
+                    return u;
+                  })();
+                  contUl.insertBefore(curLis[curLis.length - 1], contUl.firstChild);
+                }
+                if (!nextSecContent.querySelector(':scope > .entry')) nextFirstSec.remove();
+                moved = true;
+                break;
+              }
               break;
             }
             if (nextFirstSec.getBoundingClientRect().height + 16 <= avail) {
               body.appendChild(nextFirstSec);
               moved = true;
               continue;
+            }
+            // 不同大板块也能无缝衔接：放得下新板块标题 + 首条经历头部（或首条技能）时，自动衔接并把超出尾巴流回下一页
+            const secHeadH = nextFirstSec.querySelector(':scope > .section-header')?.getBoundingClientRect().height || 36;
+            const firstEntryInNewSec = nextFirstSec.querySelector(':scope > .section-content > .entry');
+            const firstDirectLiInNewSec = !firstEntryInNewSec ? nextFirstSec.querySelector(':scope > .section-content > .bullet-list > li') : null;
+            const minNewSecH = firstEntryInNewSec
+              ? secHeadH + getEntryMinPullHeight(firstEntryInNewSec) + 18
+              : firstDirectLiInNewSec
+              ? secHeadH + firstDirectLiInNewSec.getBoundingClientRect().height + 18
+              : Infinity;
+            if (minNewSecH <= avail) {
+              body.appendChild(nextFirstSec);
+              moved = true;
+              let spillGuard2 = 0;
+              while (getPageContentBottom(page) > getPageSafeBottom(page) && spillGuard2 < 40) {
+                spillGuard2++;
+                const secC = nextFirstSec.querySelector(':scope > .section-content');
+                const ents = secC ? Array.from(secC.querySelectorAll(':scope > .entry')) : [];
+                if (ents.length > 0) {
+                  const lastE = ents[ents.length - 1];
+                  const lis = Array.from(lastE.querySelectorAll(':scope > .bullet-list > li'));
+                  const hasKv = lastE.querySelectorAll(':scope > .kv-line').length > 0;
+                  const minKeepLis = hasKv ? 0 : 1;
+                  if (lis.length > minKeepLis) {
+                    const contSec = getOrCreateContSection(nextBody, nextFirstSec);
+                    const contEntry = getOrCreateContEntry(contSec.querySelector(':scope > .section-content'), lastE);
+                    const contUl = contEntry.querySelector(':scope > .bullet-list') || (() => {
+                      const u = document.createElement('ul');
+                      u.className = 'bullet-list';
+                      contEntry.insertBefore(u, contEntry.querySelector(':scope > .entry-tools'));
+                      return u;
+                    })();
+                    contUl.insertBefore(lis[lis.length - 1], contUl.firstChild);
+                    continue;
+                  }
+                  if (ents.length > 1) {
+                    const contSec = getOrCreateContSection(nextBody, nextFirstSec);
+                    contSec.querySelector(':scope > .section-content').insertBefore(lastE, contSec.querySelector(':scope > .section-content').firstChild);
+                    continue;
+                  }
+                } else {
+                  const dLis = Array.from(secC?.querySelectorAll(':scope > .bullet-list > li') || []);
+                  if (dLis.length > 1) {
+                    const contSec = getOrCreateContSection(nextBody, nextFirstSec);
+                    const contC = contSec.querySelector(':scope > .section-content');
+                    let contUl = contC.querySelector(':scope > .bullet-list');
+                    if (!contUl) { contUl = document.createElement('ul'); contUl.className = 'bullet-list'; contC.appendChild(contUl); }
+                    contUl.insertBefore(dLis[dLis.length - 1], contUl.firstChild);
+                    continue;
+                  }
+                }
+                break;
+              }
+              break;
             }
             break;
           }
@@ -2623,16 +2858,49 @@
       normal:  { lh: 1.60, secGap: '4.4mm', itemGap: '1.6mm' },
       airy:    { lh: 1.72, secGap: '5.8mm', itemGap: '2.4mm' },
     };
-    let styleState = { fontSize: 9.5, density: 'normal' };
+    let styleState = { fontSize: 9.5, density: 'normal', padX: 11, hideResumeHeader: false, fitTwoPages: false, customLh: null, customSecGap: null, customItemGap: null };
+    let prevStyleBeforeFit2 = null;
+    const padXBadge = document.getElementById('padXBadge');
+
+    function syncEmptyResumeHeaderState() {
+      const hdr = pagesContainer?.querySelector('.resume-header');
+      if (!hdr) return;
+      const titleEl = hdr.querySelector('.resume-title');
+      const isEmpty = !titleEl || (titleEl.textContent || '').replace(/[\u200B\u00A0\s]/g, '') === '';
+      hdr.classList.toggle('title-is-empty', isEmpty);
+    }
 
     function applyStyleState(persist = true) {
       const rs = document.documentElement.style;
       const preset = DENSITY_PRESETS[styleState.density] || DENSITY_PRESETS.normal;
+      const effLh = styleState.fitTwoPages ? (styleState.customLh || 1.36) : preset.lh;
+      const effSecGap = styleState.fitTwoPages ? (styleState.customSecGap || '2.2mm') : preset.secGap;
+      const effItemGap = styleState.fitTwoPages ? (styleState.customItemGap || '0.7mm') : preset.itemGap;
+      const effPadX = typeof styleState.padX === 'number' && !isNaN(styleState.padX) ? styleState.padX : (styleState.fitTwoPages ? 8 : 11);
       rs.setProperty('--body-size', `${styleState.fontSize.toFixed(1)}pt`);
-      rs.setProperty('--body-lh', String(preset.lh));
-      rs.setProperty('--sec-gap', preset.secGap);
-      rs.setProperty('--item-gap', preset.itemGap);
+      rs.setProperty('--body-lh', String(effLh));
+      rs.setProperty('--sec-gap', effSecGap);
+      rs.setProperty('--item-gap', effItemGap);
+      rs.setProperty('--page-pad-x', `${effPadX}mm`);
+      document.body.classList.toggle('custom-pad-x', true);
+      document.body.classList.toggle('hide-resume-header', Boolean(styleState.hideResumeHeader));
+      document.body.classList.toggle('hide-entry-divider', Boolean(styleState.hideEntryDivider));
+      document.body.classList.toggle('fit-2pages-mode', Boolean(styleState.fitTwoPages));
+      syncEmptyResumeHeaderState();
+      const divBtn = document.getElementById('btnToggleEntryDivider');
+      if (divBtn) divBtn.textContent = styleState.hideEntryDivider ? '➖ 显项目分隔线' : '➖ 隐项目分隔线';
+      const hdrBtn = document.getElementById('btnToggleResumeHeader');
+      if (hdrBtn) {
+        hdrBtn.textContent = styleState.hideResumeHeader ? '👁 显顶部标题' : '🙈 隐顶部标题';
+        hdrBtn.classList.toggle('active-mode', Boolean(styleState.hideResumeHeader));
+      }
+      const fit2Btn = document.getElementById('btnFitTwoPages');
+      if (fit2Btn) {
+        fit2Btn.textContent = styleState.fitTwoPages ? '✅ 已满版两页' : '🗜️ 一键两页';
+        fit2Btn.classList.toggle('active-mode', Boolean(styleState.fitTwoPages));
+      }
       if (fontSizeBadge) fontSizeBadge.textContent = `${styleState.fontSize.toFixed(1)}pt`;
+      if (padXBadge) padXBadge.textContent = `${effPadX}mm`;
       document.querySelectorAll('.density-btn').forEach((b) => {
         b.classList.toggle('active-mode', b.dataset.density === styleState.density);
       });
@@ -2641,18 +2909,153 @@
       }
     }
 
+    document.getElementById('btnPadDec')?.addEventListener('click', () => {
+      const cur = typeof styleState.padX === 'number' ? styleState.padX : 11;
+      styleState.padX = Math.max(5, cur - 1);
+      applyStyleState(true);
+      autoReflowPages(true);
+      pagesContainer.dispatchEvent(new Event('input', { bubbles: true }));
+      setStatus(`左右页边距：${styleState.padX}mm（已自动重排）`, 'dirty');
+    });
+
+    document.getElementById('btnPadInc')?.addEventListener('click', () => {
+      const cur = typeof styleState.padX === 'number' ? styleState.padX : 11;
+      styleState.padX = Math.min(18, cur + 1);
+      applyStyleState(true);
+      autoReflowPages(true);
+      pagesContainer.dispatchEvent(new Event('input', { bubbles: true }));
+      setStatus(`左右页边距：${styleState.padX}mm（已自动重排）`, 'dirty');
+    });
+
     document.getElementById('btnFontDec')?.addEventListener('click', () => {
-      styleState.fontSize = Math.max(8.5, +(styleState.fontSize - 0.5).toFixed(1));
+      styleState.fontSize = Math.max(7.2, +(styleState.fontSize - 0.2).toFixed(1));
       applyStyleState(true);
       autoReflowPages(true);
       setStatus(`字号 ${styleState.fontSize.toFixed(1)}pt（已自动重排）`, 'dirty');
     });
 
     document.getElementById('btnFontInc')?.addEventListener('click', () => {
-      styleState.fontSize = Math.min(12.0, +(styleState.fontSize + 0.5).toFixed(1));
+      styleState.fontSize = Math.min(12.0, +(styleState.fontSize + 0.2).toFixed(1));
       applyStyleState(true);
       autoReflowPages(true);
       setStatus(`字号 ${styleState.fontSize.toFixed(1)}pt（已自动重排）`, 'dirty');
+    });
+
+    document.getElementById('btnToggleResumeHeader')?.addEventListener('click', () => {
+      pushHistory();
+      styleState.hideResumeHeader = !styleState.hideResumeHeader;
+      applyStyleState(true);
+      autoReflowPages(true);
+      updatePageNumbers(true);
+      pagesContainer.dispatchEvent(new Event('input', { bubbles: true }));
+      setStatus(styleState.hideResumeHeader ? '已隐藏顶部「个人简历」大标题与续页页眉' : '已恢复顶部「个人简历」大标题', 'dirty');
+    });
+
+    document.getElementById('btnToggleEntryDivider')?.addEventListener('click', () => {
+      styleState.hideEntryDivider = !styleState.hideEntryDivider;
+      applyStyleState(true);
+      autoReflowPages(true);
+      setStatus(styleState.hideEntryDivider ? '已隐藏项目分隔横线' : '已显示项目分隔横线', 'dirty');
+    });
+
+    document.getElementById('btnFitTwoPages')?.addEventListener('click', () => {
+      pushHistory();
+      if (styleState.fitTwoPages && prevStyleBeforeFit2) {
+        styleState = { ...prevStyleBeforeFit2 };
+        prevStyleBeforeFit2 = null;
+        applyStyleState(true);
+        autoReflowPages(true);
+        updatePageNumbers(true);
+        pagesContainer.dispatchEvent(new Event('input', { bubbles: true }));
+        setStatus(`已退出一键两页模式（恢复 ${styleState.fontSize.toFixed(1)}pt）`, 'dirty');
+        return;
+      }
+
+      prevStyleBeforeFit2 = { ...styleState };
+      styleState.density = 'compact';
+      styleState.padX = 8;
+      styleState.hideResumeHeader = true;
+      styleState.fitTwoPages = true;
+      styleState.customLh = 1.36;
+      styleState.customSecGap = '2.2mm';
+      styleState.customItemGap = '0.7mm';
+      try { localStorage.setItem('hide_cont_headers_v1', '1'); } catch (e) {}
+
+      const hideAllConts = () => {
+        findContinuationSections().forEach((sec) => {
+          const base = getBaseSectionTitle(sec);
+          if (base) sec.dataset.baseTitle = base;
+          sec.dataset.hideHeader = '1';
+        });
+      };
+      hideAllConts();
+
+      const fitsInTwo = () => {
+        applyStyleState(false);
+        autoReflowPages(true);
+        hideAllConts();
+        autoReflowPages(true);
+        return pagesContainer.querySelectorAll('.page').length <= 2;
+      };
+
+      // 第 1 阶段：若超过 2 页，逐步缩小字号直到刚好 <= 2 页
+      let fs = Math.min(9.6, Math.max(7.2, styleState.fontSize));
+      styleState.fontSize = +fs.toFixed(1);
+      while (!fitsInTwo() && fs > 7.2) {
+        fs = +(fs - 0.2).toFixed(1);
+        styleState.fontSize = fs;
+      }
+
+      // 第 2 阶段：反向铺满消除第 2 页底部留白！
+      // 2a. 优先放大字号（0.1pt 精细步长）直到刚好不掉进第 3 页
+      if (pagesContainer.querySelectorAll('.page').length <= 2) {
+        while (styleState.fontSize < 10.2) {
+          const prevFs = styleState.fontSize;
+          styleState.fontSize = +(prevFs + 0.1).toFixed(1);
+          if (!fitsInTwo()) {
+            styleState.fontSize = prevFs;
+            fitsInTwo();
+            break;
+          }
+        }
+        // 2b. 再舒展行距与模块间距，把第 2 页底部空白优雅吃满
+        let lh = 1.36;
+        let secGap = 2.2;
+        let itemGap = 0.7;
+        while (lh < 1.82) {
+          const nextLh = +(lh + 0.03).toFixed(2);
+          const nextSecGap = +(Math.min(5.2, secGap + 0.22)).toFixed(2);
+          const nextItemGap = +(Math.min(2.2, itemGap + 0.08)).toFixed(2);
+          styleState.customLh = nextLh;
+          styleState.customSecGap = `${nextSecGap}mm`;
+          styleState.customItemGap = `${nextItemGap}mm`;
+          if (!fitsInTwo()) {
+            styleState.customLh = lh;
+            styleState.customSecGap = `${secGap}mm`;
+            styleState.customItemGap = `${itemGap}mm`;
+            fitsInTwo();
+            break;
+          }
+          lh = nextLh;
+          secGap = nextSecGap;
+          itemGap = nextItemGap;
+        }
+      }
+
+      applyStyleState(true);
+      hideAllConts();
+      autoReflowPages(true);
+      updatePageNumbers(true);
+      pushHistory();
+      saveDraft();
+      pagesContainer.dispatchEvent(new Event('input', { bubbles: true }));
+      const finalPages = pagesContainer.querySelectorAll('.page').length;
+      setStatus(
+        finalPages <= 2
+          ? `🗜️ 已不改一字满版排成 ${finalPages} 页（字号 ${styleState.fontSize.toFixed(1)}pt · 行距 ${styleState.customLh}）`
+          : `已极限压缩至 ${finalPages} 页（字号 ${styleState.fontSize.toFixed(1)}pt）`,
+        'dirty'
+      );
     });
 
     document.querySelectorAll('.density-btn').forEach((btn) => {
@@ -2667,6 +3070,19 @@
     document.getElementById('btnAutoReflow')?.addEventListener('click', () => {
       const changed = autoReflowPages(true);
       setStatus(changed ? '⇄ 已自动重排分页' : '当前分页已合适，无内容超出', changed ? 'dirty' : '');
+    });
+
+    document.getElementById('btnToggleContHeaders')?.addEventListener('click', () => {
+      toggleAllContHeaders();
+    });
+
+    pagesContainer.addEventListener('click', (e) => {
+      const hdrBtn = e.target.closest('.sec-toggle-header-btn');
+      if (hdrBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSectionHeader(hdrBtn.closest('.section'));
+      }
     });
 
     document.getElementById('btnCleanEmpty')?.addEventListener('click', () => {
@@ -2858,6 +3274,7 @@
     });
 
     pagesContainer.addEventListener('input', () => {
+      syncEmptyResumeHeaderState();
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => { saveDraft(); autoReflowPages(false); }, 350);
     });

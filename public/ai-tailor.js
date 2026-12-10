@@ -3024,9 +3024,10 @@
 
   // ===== 6.7 通用「↕ 顺序排版」引擎（主简历 & JD 副模板通用，支持跨页无缝换序） =====
   function getBaseRibbonTitle(sec) {
-    return cleanCloneText(sec.querySelector(':scope > .section-header .section-ribbon'))
+    const raw = cleanCloneText(sec?.querySelector(':scope > .section-header .section-ribbon'))
       .replace(/（续）|\(续\)/g, '')
       .trim();
+    return raw || (sec?.dataset?.baseTitle || '').trim();
   }
 
   function isBasicInfoSec(sec) {
@@ -3250,6 +3251,17 @@
               <span class="ai-hint">基本信息固定置顶</span>
             </div>
             ${sectionsHtml}
+            <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;display:flex;flex-wrap:wrap;gap:5px;align-items:center;">
+              <input class="ai-input" id="reorderNewSecTitle" placeholder="新板块名（如：个人优势）" style="flex:1;min-width:120px;padding:4px 7px;font-size:12px;" />
+              <select class="ai-input" id="reorderNewSecKind" style="width:88px;flex:0 0 auto;padding:4px 5px;font-size:11.5px;">
+                <option value="bullets">要点列表</option>
+                <option value="paragraph">段落文本</option>
+                <option value="work_entries">工作经历</option>
+                <option value="project_entries">项目经历</option>
+              </select>
+              <button type="button" class="ai-btn ai-btn-primary ai-btn-sm" id="btnReorderAddTop" title="直接插入到基本信息下方（第 1 位）">+ 插到顶部</button>
+              <button type="button" class="ai-btn ai-btn-sm" id="btnReorderAddBottom" title="追加到末尾">+ 加到末尾</button>
+            </div>
           </div>
           <div class="ai-reorder-col">
             <div class="ai-reorder-col-title">
@@ -3266,6 +3278,30 @@
       state.reorderOpen = false;
       renderWorkspaceBar();
     });
+
+    function addNewSectionAt(atTop) {
+      const title = (host.querySelector('#reorderNewSecTitle')?.value || '').trim() || '个人优势';
+      const kind = host.querySelector('#reorderNewSecKind')?.value || 'bullets';
+      const secObj =
+        kind === 'paragraph'
+          ? { title, kind: 'paragraph', text: '请在此填写你的核心个人优势与亮点总结（点击文字即可直接编辑）。' }
+          : kind === 'work_entries'
+          ? { title, kind: 'work_entries', entries: [{ col1: '202X.XX - 至今', col2: '公司名称', col3: '岗位名称', bullets: [{ label: '核心职责', text: '请填写核心职责与成果。' }] }] }
+          : kind === 'project_entries'
+          ? { title, kind: 'project_entries', entries: [{ col1: '202X.XX - 202X.XX', col2: '项目名称', col3: '担任角色', techStack: 'Python、FastAPI', background: '请填写项目背景与立项目的。', bullets: [{ label: '核心模块', text: '请填写核心实现与成果。' }] }] }
+          : { title, kind: 'bullets', items: [{ label: '核心优势', text: '请在此填写你的核心个人优势与差异化亮点（点击文字即可直接编辑）。' }] };
+
+      const tmp = document.createElement('div');
+      tmp.innerHTML = buildNativeSectionHtml(secObj).trim();
+      const newSecEl = tmp.firstElementChild;
+      commitLogicalReorder((logical) => {
+        if (atTop) logical.unshift({ baseTitle: title, primarySec: newSecEl });
+        else logical.push({ baseTitle: title, primarySec: newSecEl });
+      }, `✅ 已新增「${title}」板块${atTop ? '（已置顶到专业技能上方）' : ''}`);
+    }
+
+    host.querySelector('#btnReorderAddTop')?.addEventListener('click', () => addNewSectionAt(true));
+    host.querySelector('#btnReorderAddBottom')?.addEventListener('click', () => addNewSectionAt(false));
 
     host.querySelectorAll('[data-move-sec]').forEach((btn) => {
       btn.addEventListener('click', () => {

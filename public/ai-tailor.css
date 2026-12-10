@@ -1,11 +1,129 @@
+/* ===== 板块标题隐藏/删除（零占位，不影响跨页语义绑定与 13 套主题） ===== */
+.section[data-hide-header="1"] > .section-header {
+  display: none !important;
+}
+
+/* 中文严格避头尾规则（禁止标点与连接符落到行首） */
+.kv-line,
+.bullet-list li,
+.paragraph-text,
+.item-text {
+  line-break: strict;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+/* 项目与项目（及多段经历）之间的精致分隔横线（智能跳过跨页续接碎片） */
+body:not(.hide-entry-divider) .section-content > .entry + .entry:not([data-cont-entry]) {
+  border-top: 1px solid #d1d5db;
+  padding-top: 2.2mm;
+  margin-top: 2.0mm;
+}
+body.fit-2pages-mode:not(.hide-entry-divider) .section-content > .entry + .entry:not([data-cont-entry]) {
+  padding-top: 1.6mm;
+  margin-top: 1.4mm;
+}
+
+/* 左右页边距统一由 --page-pad-x 实时驱动（保证正文与双线/页眉 100% 对齐） */
+body.custom-pad-x .page > .page-body {
+  padding-left: var(--page-pad-x, 11mm) !important;
+  padding-right: var(--page-pad-x, 11mm) !important;
+}
+body.custom-pad-x[data-theme="corporate-classic"] .resume-header,
+body.custom-pad-x[data-theme="corporate-classic"] .cont-header {
+  margin-left: var(--page-pad-x, 11mm) !important;
+  margin-right: var(--page-pad-x, 11mm) !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+body.custom-pad-x:not([data-theme="corporate-classic"]):not([data-theme="swiss-neue"]):not([data-theme="sidebar-compact"]) .resume-header,
+body.custom-pad-x:not([data-theme="corporate-classic"]):not([data-theme="swiss-neue"]):not([data-theme="sidebar-compact"]) .cont-header {
+  padding-left: var(--page-pad-x, 11mm) !important;
+  padding-right: var(--page-pad-x, 11mm) !important;
+}
+
+/* 隐藏「个人简历」文字空白，但精准保留顶部黑色双线（如 corporate-classic） */
+body.hide-resume-header .resume-header .resume-title,
+body.hide-resume-header .resume-header .header-icons,
+body.hide-resume-header .resume-header .bauhaus-dots,
+.resume-header.title-is-empty .resume-title,
+.resume-header.title-is-empty .header-icons,
+.resume-header.title-is-empty .bauhaus-dots {
+  display: none !important;
+}
+body.hide-resume-header .resume-header,
+.resume-header.title-is-empty {
+  padding-top: 5.5mm !important;
+  padding-bottom: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+}
+body.hide-resume-header[data-theme="corporate-classic"] .resume-header,
+body[data-theme="corporate-classic"] .resume-header.title-is-empty {
+  padding-top: 5.5mm !important;
+  padding-bottom: 0 !important;
+  height: 5.5mm !important;
+}
+body.hide-resume-header .top-accent-bar {
+  height: 2.2mm !important;
+}
+body.hide-resume-header .cont-header {
+  display: none !important;
+}
+body.hide-resume-header .page:not([data-page="1"]) > .page-body {
+  padding-top: 6mm !important;
+}
+
+/* 精致两页紧凑排版模式（使用 CSS 变量以便两阶段自动铺满舒展，消除底部留白） */
+body.fit-2pages-mode .page > .page-body {
+  padding: 4.5mm var(--page-pad-x, 8mm) 5mm var(--page-pad-x, 8mm) !important;
+}
+body.fit-2pages-mode[data-theme="corporate-classic"] .resume-header,
+body.fit-2pages-mode[data-theme="corporate-classic"] .cont-header {
+  margin-left: var(--page-pad-x, 8mm) !important;
+  margin-right: var(--page-pad-x, 8mm) !important;
+}
+body.fit-2pages-mode .section {
+  margin-bottom: var(--sec-gap) !important;
+}
+body.fit-2pages-mode .section-header {
+  margin-bottom: 1.5mm !important;
+  padding-bottom: 0.7mm !important;
+}
+body.fit-2pages-mode .entry {
+  margin-bottom: calc(var(--sec-gap) * 0.72) !important;
+}
+body.fit-2pages-mode .entry-head-3 {
+  margin-bottom: 0.7mm !important;
+}
+body.fit-2pages-mode .kv-line {
+  margin-bottom: calc(var(--item-gap) * 0.75) !important;
+}
+body.fit-2pages-mode .bullet-list li {
+  margin-bottom: var(--item-gap) !important;
+}
+body.fit-2pages-mode .info-grid {
+  row-gap: 1.0mm !important;
+}
+body.fit-2pages-mode .photo-box {
+  width: 23mm !important;
+  height: 31mm !important;
+}
+body.fit-2pages-mode .page-footer {
+  bottom: 2.2mm !important;
+  font-size: 7.5pt !important;
+}
+
 /* ===== 顶部工具栏空间优化与折叠下拉菜单 ===== */
-.toolbar-row {
+.toolbar-row,
+.toolbar-sub {
   flex-wrap: wrap !important;
   overflow: visible !important;
   row-gap: 6px !important;
 }
 .toolbar-left,
-.toolbar-right {
+.toolbar-right,
+.toolbar-group {
   flex-wrap: wrap !important;
 }
 .tb-select.theme-select {
